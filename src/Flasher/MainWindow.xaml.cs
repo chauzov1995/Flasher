@@ -132,15 +132,6 @@ public partial class MainWindow : Window
         flash_all.IsEnabled = selected.Length > 0 && hint.Length == 0;
     }
 
-    private void Workspace_SizeChanged(object sender, SizeChangedEventArgs e)
-    {
-        bool compact = e.NewSize.Width < 940;
-        railColumn.Width = new GridLength(compact ? 0 : 318);
-        Grid.SetColumn(rail, compact ? 0 : 1);
-        Grid.SetRow(rail, compact ? 1 : 0);
-        rail.Margin = compact ? new Thickness(0, 14, 0, 0) : new Thickness(16, 0, 0, 0);
-    }
-
     private void RowMenu_Click(object sender, RoutedEventArgs e)
     {
         var button = (Button)sender;
