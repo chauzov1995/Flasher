@@ -26,18 +26,6 @@ namespace WpfApp1.Properties {
         [global::System.Configuration.UserScopedSettingAttribute()]
         [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
         [global::System.Configuration.DefaultSettingValueAttribute("")]
-        public string espPath {
-            get {
-                return ((string)(this["espPath"]));
-            }
-            set {
-                this["espPath"] = value;
-            }
-        }
-
-        [global::System.Configuration.UserScopedSettingAttribute()]
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("")]
         public string spifflash {
             get {
                 return ((string)(this["spifflash"]));
@@ -56,42 +44,6 @@ namespace WpfApp1.Properties {
             }
             set {
                 this["noClosing"] = value;
-            }
-        }
-
-        [global::System.Configuration.UserScopedSettingAttribute()]
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("")]
-        public string prj {
-            get {
-                return ((string)(this["prj"]));
-            }
-            set {
-                this["prj"] = value;
-            }
-        }
-
-        [global::System.Configuration.UserScopedSettingAttribute()]
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("-1")]
-        public int select {
-            get {
-                return ((int)(this["select"]));
-            }
-            set {
-                this["select"] = value;
-            }
-        }
-
-        [global::System.Configuration.UserScopedSettingAttribute()]
-        [global::System.Diagnostics.DebuggerNonUserCodeAttribute()]
-        [global::System.Configuration.DefaultSettingValueAttribute("")]
-        public string pref {
-            get {
-                return ((string)(this["pref"]));
-            }
-            set {
-                this["pref"] = value;
             }
         }
 

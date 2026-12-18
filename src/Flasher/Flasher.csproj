@@ -6,6 +6,7 @@
     <AssemblyName>WpfApp1</AssemblyName>
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
     <SelfContained>false</SelfContained>
+    <CopyOutputSymbolsToPublishDirectory Condition="'$(Configuration)' == 'Release'">false</CopyOutputSymbolsToPublishDirectory>
     <RootNamespace>WpfApp1</RootNamespace>
   </PropertyGroup>
 

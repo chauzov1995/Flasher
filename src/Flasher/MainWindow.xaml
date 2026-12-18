@@ -12,8 +12,6 @@
                               Width="22" Height="22" Data="M5,5 H17 V17 H5 Z M8,8 H14 V14 H8 Z M8,1 V5 M14,1 V5 M8,17 V21 M14,17 V21 M1,8 H5 M1,14 H5 M17,8 H21 M17,14 H21"/>
                     </Border>
                     <TextBlock Text="Flasher" Foreground="White" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,2"/>
-                    <Border Width="1" Height="19" Background="#4C6262" Margin="17,0"/>
-                    <TextBlock Text="Giulia Novars" FontSize="14" Foreground="#CCDBD8" VerticalAlignment="Center"/>
                 </StackPanel>
                 <TextBlock DockPanel.Dock="Right" Text="ESP32   /   DIO   /   4 МБ" VerticalAlignment="Center"
                            Foreground="#B6D1CB" FontSize="13" FontFamily="Consolas"/>
