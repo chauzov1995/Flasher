@@ -56,16 +56,19 @@ internal sealed class TestOutput(string profile)
         if (profile is "testfenster" or "testteplica")
         {
             if (line == "OK") return Set(TestState.Passed, "Успех");
-            if (line is "not connect" or "Unable to create client" or "could not connect. Fix and Reboot" ||
-                line.StartsWith("Error: Could not read temperature data") || line.StartsWith("[HTTPS] GET... failed") ||
-                line.StartsWith("HTTP_UPDATE_FAILED") ||
-                (line.StartsWith("[HTTPS] GET... code: ") && line != "[HTTPS] GET... code: 200"))
+            if (FailedRegistration(line))
                 return Set(TestState.Failed, "Ошибка: " + line);
             if (Pending.Any(prefix => line.StartsWith(prefix, StringComparison.Ordinal)))
                 return Set(TestState.Waiting, "Ожидание проверки: " + line);
         }
         return false;
     }
+
+    internal static bool FailedRegistration(string line) =>
+        line is "not connect" or "Unable to create client" or "could not connect. Fix and Reboot" ||
+        line.StartsWith("Error: Could not read temperature data") || line.StartsWith("[HTTPS] GET... failed") ||
+        line.StartsWith("HTTP_UPDATE_FAILED") ||
+        (line.StartsWith("[HTTPS] GET... code: ") && line != "[HTTPS] GET... code: 200");
 
     private bool Set(TestState state, string text)
     {

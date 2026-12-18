@@ -13,7 +13,7 @@ using System.Windows.Threading;
 
 namespace WpfApp1;
 
-internal static class RegressionChecks
+internal static partial class RegressionChecks
 {
     private static int count;
     private static void Check(bool passed, string label)
@@ -34,7 +34,11 @@ internal static class RegressionChecks
                 Console.WriteLine("BASE MAC: AA:BB:CC:DD:EE:02");
                 Console.WriteLine("MAC_EXT: FF:FE");
             }
+            else if (args.Contains("read_mac") && Environment.GetEnvironmentVariable("FLASHER_SWAP") == "1")
+                Console.WriteLine("MAC: AA:BB:CC:DD:EE:05");
+            else if (port == "COM92") Console.WriteLine("MAC: AA:BB:CC:DD:EE:03");
             else Console.WriteLine("MAC: AA:BB:CC:DD:EE:01");
+            Console.WriteLine(string.Join(" ", args));
             Console.Error.WriteLine($"write {port} {Path.GetFileName(args[^1])}");
             return port == Environment.GetEnvironmentVariable("FLASHER_CHECK_FAIL") ? 2 : 0;
         }
@@ -68,8 +72,14 @@ internal static class RegressionChecks
             app.InitializeComponent();
             app.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             Properties.Settings.Default.Reset();
+            if (args.Contains("--check-ota"))
+            {
+                CheckServer(root);
+                return 0;
+            }
             CheckQueue(root);
             CheckPresets(root);
+            CheckProduction(root);
             Console.WriteLine($"Passed {count} checks.");
             return 0;
         }
@@ -234,11 +244,11 @@ internal static class RegressionChecks
         Feed("COM91", "O");
         Check(w.partialLog.Text.Contains("COM91") && w.partialLog.Text.EndsWith("O"), "incomplete serial line is visible before the newline");
         Feed("COM92", "Error: Could not read temperature data\r\n"); Feed("COM91", "K\r\n");
-        Check(w.txt_err.Text.Contains("COM91 · testfenster — Успех") && w.txt_err.Text.Contains("COM92 · testteplica — Ошибка"), "split serial lines and simultaneous results isolated by board");
+        Check(w.txt_err.Text.Contains("COM91 · fenster2_test — Успех") && w.txt_err.Text.Contains("COM92 · Teplica_test — Ошибка"), "split serial lines and simultaneous results isolated by board");
         Feed("COM92", "OK\n");
         Check(!w.txt_err.Text.Contains("Ошибка"), "new success replaces previous error");
         Feed("COM92", "[HTTPS] GET... code: 503\n");
-        Check(w.txt_err.Text.Contains("503") && !w.txt_err.Text.Contains("COM92 · testteplica — Успех"), "HTTP failure replaces success");
+        Check(w.txt_err.Text.Contains("503") && !w.txt_err.Text.Contains("COM92 · Teplica_test — Успех"), "HTTP failure replaces success");
         var monitor91 = SerialPort.Active["COM91"]; string history = w.txt_log.Text;
         Press(w.Update); Pump(w);
         Check(SerialPort.Active["COM91"] == monitor91 && w.txt_log.Text.Contains(history) && w.txt_err.Text.Contains("503"), "refresh retains connected monitor, log and result");
@@ -259,7 +269,7 @@ internal static class RegressionChecks
         Environment.SetEnvironmentVariable("FLASHER_CHECK_FAIL", null);
         Write(w, w.flash_all);
         var oldLog = first.LastLog; string contents = File.ReadAllText(oldLog);
-        Check(contents.Contains("testfenster") && contents.Contains("COM91") && contents.Contains("AABBCCDDEE01") &&
+        Check(contents.Contains("fenster2_test") && contents.Contains("COM91") && contents.Contains("AABBCCDDEE01") &&
             contents.Contains("Прошито") && contents.Contains("write COM91"), "attempt log captures profile, port, MAC, stderr and result");
 
         var third = rows[2]; third.Path = "SmartKitchen2"; third.Port = "COM91";

@@ -15,7 +15,8 @@ internal sealed class FlashPackage : IDisposable
     private readonly List<FileStream> files = new();
     public ProcessStartInfo Command { get; }
 
-    public FlashPackage(ProcessStartInfo command, string loader, string table, string ota, string app, bool c6 = false)
+    public FlashPackage(ProcessStartInfo command, string loader, string table, string ota, string app,
+        bool c6 = false, string expectedHash = null, bool applicationOnly = false)
     {
         Command = command;
         try
@@ -27,10 +28,18 @@ internal sealed class FlashPackage : IDisposable
             ValidateFile(table, 0x1000, data => appCapacity = ReadPartitions(data, flashSize));
             ValidateFile(ota, 0x2000, data =>
                 Require(Convert.ToHexString(SHA256.HashData(data)) == InitialOtaHash, "повреждены начальные данные OTA"));
-            ValidateFile(app, appCapacity, data => ValidateImage(data, chipId));
+            ValidateFile(app, appCapacity, data =>
+            {
+                ValidateImage(data, chipId);
+                if (expectedHash != null)
+                    Require(Convert.ToHexString(SHA256.HashData(data)) == expectedHash, "файл изменён после загрузки с сервера");
+            });
 
-            foreach (var value in new[] { c6 ? "0x0" : "0x1000", loader, "0x8000", table, "0xe000", ota, "0x10000", app })
-                command.ArgumentList.Add(value);
+            if (!applicationOnly)
+                foreach (var value in new[] { c6 ? "0x0" : "0x1000", loader, "0x8000", table, "0xe000", ota })
+                    command.ArgumentList.Add(value);
+            command.ArgumentList.Add("0x10000");
+            command.ArgumentList.Add(app);
         }
         catch
         {
@@ -56,7 +65,7 @@ internal sealed class FlashPackage : IDisposable
         }
     }
 
-    private static void ValidateImage(byte[] data, int chipId)
+    internal static void ValidateImage(byte[] data, int chipId)
     {
         Require(data.Length >= 32 && data[0] == 0xe9 && data[1] is >= 1 and <= 16 &&
                 U16(data, 12) == chipId && data[23] <= 1, "некорректный заголовок или целевой чип образа ESP32");

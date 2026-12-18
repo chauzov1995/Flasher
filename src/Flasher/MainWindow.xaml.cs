@@ -5,6 +5,7 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Ports;
 using System.Linq;
+using System.Net.Http;
 using System.Text.Json;
 using System.Windows.Controls.Primitives;
 using System.Threading.Tasks;
@@ -24,13 +25,14 @@ public partial class MainWindow : Window
     private readonly string root;
     private readonly string dataDirectory;
 
-    public MainWindow() : this(AppContext.BaseDirectory, LocalPreset.DataDirectory) { }
+    public MainWindow() : this(AppContext.BaseDirectory, LocalPreset.DataDirectory, ProductionFirmware.CreateClient()) { }
 
-    internal MainWindow(string root, string dataDirectory)
+    internal MainWindow(string root, string dataDirectory, HttpClient http = null)
     {
         this.root = root;
         this.dataDirectory = dataDirectory;
         InitializeComponent();
+        SetupServer(http);
         try
         {
             rows = JsonSerializer.Deserialize<List<FlashInfo>>(settings.spifflash);
@@ -66,12 +68,20 @@ public partial class MainWindow : Window
                     var profile = FirmwareProfile.Load(dir);
                     if (profiles.Any(p => p.NameDir.Equals(profile.NameDir, StringComparison.OrdinalIgnoreCase)))
                         throw new InvalidDataException($"Повторяющееся имя: {profile.NameDir}");
-                    try { using var verified = profile.Prepare(root, "", false); }
+                    if (profile.Kind == "factory" && localFactory.IsChecked != true && Board.All.Any(b => b.Name == profile.NameDir))
+                    {
+                        profile.FromServer = true;
+                        if (!downloading) profile.Release = releases.GetValueOrDefault(profile.NameDir);
+                    }
+                    if (profile.FromServer && profile.Release == null)
+                        profile.ValidationError = downloading ? "Идёт загрузка" : "Нет образа с сервера";
+                    else try { using var verified = profile.Prepare(root, "", false); }
                     catch (Exception ex)
                     {
                         profile.ValidationError = ex.Message;
                         messages.Add($"{profile.NameDir}: {ex.Message}");
                     }
+                    SetAutomaticAvailability(profile);
                     profiles.Add(profile);
                 }
                 catch (Exception e) { messages.Add($"{Path.GetFileName(dir)}: {e.Message}"); }
@@ -94,7 +104,8 @@ public partial class MainWindow : Window
             row.elem = i + 1;
             row.DirectoryProject = profiles;
             row.portNames = ports;
-            if (!row.Connected || (row.Path != null && row.SelectedProfile == null) || row.SelectedProfile?.ValidationError != null)
+            if (!row.Connected || (row.Path != null && row.SelectedProfile == null) ||
+                row.SelectedProfile?.ValidationError != null && !(row.SelectedProfile.FromServer && row.SelectedProfile.Release == null))
             {
                 StopMonitor(row);
                 if (row.Stage == FlashStage.Success)
@@ -140,9 +151,10 @@ public partial class MainWindow : Window
         button.ContextMenu.IsOpen = true;
     }
 
-    private void Update_Click(object sender, RoutedEventArgs e)
+    private async void Update_Click(object sender, RoutedEventArgs e)
     {
-        RefreshCatalog();
+        if (firmware == null || downloading || monitors.Values.Any(s => s.Automatic != null)) RefreshCatalog();
+        if (!downloading) await DownloadReleasesAsync();
     }
 
     private void Clear_Click(object sender, RoutedEventArgs e)
@@ -173,8 +185,7 @@ public partial class MainWindow : Window
     private async Task FlashAsync(FlashInfo[] selected)
     {
         if (flashing) return;
-        flashing = true;
-        queuePanel.IsEnabled = writeOptions.IsEnabled = Update.IsEnabled = false;
+        SetBusy(true);
         var jobs = new List<(FlashInfo Row, FlashPackage Package)>();
         try
         {
@@ -187,7 +198,18 @@ public partial class MainWindow : Window
                     throw new InvalidOperationException($"Строка {row.elem}: выберите прошивку и подключённый COM-порт.");
                 if (jobs.Any(j => string.Equals(j.Row.Port, row.Port, StringComparison.OrdinalIgnoreCase)))
                     throw new InvalidOperationException($"Порт {row.Port} выбран несколько раз.");
-                try { jobs.Add((row, profile.Prepare(root, row.Port, chk_erase.IsChecked == true))); }
+                try
+                {
+                    if (autoProduction.IsChecked == true)
+                    {
+                        var board = Board.ForTest(profile.NameDir) ??
+                            throw new InvalidDataException("Для автоматической записи выберите fenster2_test или Teplica_test.");
+                        if (downloading || !releases.TryGetValue(board.Name, out var release))
+                            throw new InvalidDataException($"Нет проверенного образа {board.Name}. Дождитесь загрузки или нажмите «Обновить».");
+                        using var check = profile.Prepare(root, row.Port, false, release);
+                    }
+                    jobs.Add((row, profile.Prepare(root, row.Port, chk_erase.IsChecked == true)));
+                }
                 catch (Exception ex)
                 {
                     throw new InvalidDataException($"Строка {row.elem}, {row.Path}: {ex.Message}", ex);
@@ -204,36 +226,50 @@ public partial class MainWindow : Window
         finally
         {
             foreach (var job in jobs) job.Package.Dispose();
-            flashing = false;
-            queuePanel.IsEnabled = writeOptions.IsEnabled = Update.IsEnabled = true;
+            SetBusy(false);
         }
     }
 
-    private async Task FlashRow(FlashInfo row, ProcessStartInfo command)
+    private async Task FlashRow(FlashInfo row, ProcessStartInfo command, ReleaseImage afterTest = null)
     {
+        var image = afterTest ?? row.SelectedProfile.Release;
+        string label = afterTest?.Board.Name ?? row.SelectedProfile.DisplayName;
+        bool arm = afterTest == null && autoProduction.IsChecked == true;
+        string expectedMac = row.flMAC;
         StopPort(row.Port);
         foreach (var previous in rows.Where(other => other != row && string.Equals(other.Port, row.Port, StringComparison.OrdinalIgnoreCase) && other.Stage == FlashStage.Success))
             previous.SetStage(FlashStage.Historical, $"Порт использован в строке {row.elem:00}");
         row.flMAC = null;
         row.SetLog(null);
         row.SetStage(FlashStage.Writing);
-        logSource.Text = $"Запись · {row.Path} · {row.Port}";
+        logSource.Text = $"Запись · {label} · {row.Port}";
         try
         {
             string directory = Path.Combine(dataDirectory, "logs");
             Directory.CreateDirectory(directory);
-            var path = Path.Combine(directory, $"{DateTime.Now:yyyyMMdd-HHmmssfff}-{row.Port}-{row.Path}-{Guid.NewGuid():N}.txt");
+            var path = Path.Combine(directory, $"{DateTime.Now:yyyyMMdd-HHmmssfff}-{row.Port}-{label}-{Guid.NewGuid():N}.txt");
             using (var log = File.CreateText(path))
             {
                 row.SetLog(path);
                 log.AutoFlush = true;
-                var header = $"{DateTimeOffset.Now:O} · Строка {row.elem:00} · {row.Path} · {row.Port}";
+                var header = $"{DateTimeOffset.Now:O} · Строка {row.elem:00} · {label} · {row.Port}";
                 log.WriteLine(header);
                 AppendLog(header);
+                if (image != null) log.WriteLine($"Сервер · {image.Board.Type} · {image.Tag} · SHA-256 {image.Hash}");
                 try
                 {
+                    if (afterTest != null)
+                    {
+                        log.WriteLine($"Тест и серверная conf подтверждены · GN_{expectedMac.ToLowerInvariant()}");
+                        await CheckConnectedMac(row, command.FileName, log, expectedMac);
+                    }
                     var exitCode = await RunTool(row, command, log);
-                    string result = exitCode == 0 ? "Прошито" : $"Ошибка esptool ({exitCode})";
+                    if (afterTest != null && exitCode == 0 && row.flMAC != expectedMac)
+                        throw new IOException("MAC при записи не совпал. Проверьте плату.");
+                    string result = exitCode != 0 ? $"Ошибка esptool ({exitCode})" :
+                        afterTest != null ? $"Боевая · {label} · {image.Tag}" :
+                        image != null ? $"Прошито · сервер · {image.Tag}" :
+                        row.SelectedProfile.Kind == "factory" ? "Прошито · локальная" : "Прошито";
                     log.WriteLine($"{DateTimeOffset.Now:O} · {result} · MAC {row.flMAC ?? "не получен"}");
                     row.SetStage(exitCode == 0 ? FlashStage.Success : FlashStage.Failure, result);
                 }
@@ -243,7 +279,9 @@ public partial class MainWindow : Window
         catch (Exception ex) { row.SetStage(FlashStage.Failure, "Ошибка: " + ex.Message); }
         logSource.Text = $"{row.Port} · {row.DisplayStatus}";
         AppendLog(logSource.Text);
-        if (row.Stage == FlashStage.Success && chk_erase_Copy.IsChecked == true) OpenMonitor(row);
+        if (row.Stage == FlashStage.Success) row.RecordedProduction = afterTest?.Board.Name;
+        if (row.Stage == FlashStage.Success && (arm || chk_erase_Copy.IsChecked == true))
+            OpenMonitor(row, arm ? releases[Board.ForTest(row.Path).Name] : null);
         if (row.HasLog && chk_noClose.IsChecked == true)
         {
             try { OpenLog(row); }
@@ -319,6 +357,8 @@ public partial class MainWindow : Window
 
     private void Window_Closed(object sender, EventArgs e)
     {
+        closing.Cancel();
+        client?.Dispose();
         StopAllMonitors();
         settings.spifflash = JsonSerializer.Serialize(rows);
         settings.erase = chk_erase.IsChecked == true;

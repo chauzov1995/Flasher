@@ -13,15 +13,20 @@
                     </Border>
                     <TextBlock Text="Flasher" Foreground="White" FontSize="23" FontWeight="SemiBold" VerticalAlignment="Center" Margin="10,0,0,2"/>
                 </StackPanel>
-                <TextBlock DockPanel.Dock="Right" Text="ESP32   /   DIO   /   4 МБ" VerticalAlignment="Center"
-                           Foreground="#B6D1CB" FontSize="13" FontFamily="Consolas"/>
+                <StackPanel DockPanel.Dock="Right" VerticalAlignment="Center" x:Name="serverPanel" MinWidth="285">
+                    <TextBlock x:Name="serverStatus" Text="Загрузка заводских прошивок…" Foreground="#DCF6EA"
+                               FontSize="13" TextAlignment="Right" MaxWidth="690" TextTrimming="CharacterEllipsis"/>
+                    <ProgressBar x:Name="serverProgress" Minimum="0" Maximum="100" Height="4" Margin="0,6,0,0"
+                                 Foreground="#B0EFCE" Background="#395653" BorderThickness="0"
+                                 AutomationProperties.Name="Загрузка заводских прошивок"/>
+                </StackPanel>
             </DockPanel>
         </Border>
-        <Grid Margin="26,19,26,22">
+        <Grid Margin="26,12,26,12">
             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="*"/></Grid.RowDefinitions>
-            <DockPanel LastChildFill="True" Margin="0,0,0,18">
+            <DockPanel LastChildFill="True" Margin="0,0,0,12">
                 <Button x:Name="Update" DockPanel.Dock="Right" VerticalAlignment="Center" Style="{StaticResource Action}"
-                        Click="Update_Click" ToolTip="Обновить список COM-портов и профилей">
+                        Click="Update_Click" ToolTip="Обновить COM-порты, профили и версии с сервера">
                     <StackPanel Orientation="Horizontal"><TextBlock Style="{StaticResource Glyph}" Text="&#xE72C;" Margin="0,0,8,0"/><TextBlock Text="Обновить"/></StackPanel>
                 </Button>
                 <StackPanel>
@@ -48,7 +53,7 @@
                                 </DockPanel>
                                 <Border Background="#F4F7F5" BorderBrush="{StaticResource Line}" BorderThickness="0,1" Padding="14,5">
                                     <Grid>
-                                        <Grid.ColumnDefinitions><ColumnDefinition Width="67"/><ColumnDefinition Width="*"/><ColumnDefinition Width="97"/><ColumnDefinition Width="126"/></Grid.ColumnDefinitions>
+                                        <Grid.ColumnDefinitions><ColumnDefinition Width="67"/><ColumnDefinition Width="*"/><ColumnDefinition Width="120"/><ColumnDefinition Width="126"/></Grid.ColumnDefinitions>
                                         <CheckBox x:Name="chk_all" Click="chk_all_Click" VerticalAlignment="Center" Content="Все" FontSize="12"
                                                   ToolTip="Выбрать все готовые строки или снять выбор"/>
                                         <TextBlock Grid.Column="1" Style="{StaticResource Caption}" Text="Профиль прошивки"/>
@@ -65,7 +70,7 @@
                                                     <Style.Triggers><DataTrigger Binding="{Binding chk}" Value="True"><Setter Property="Background" Value="#EFF8F4"/></DataTrigger></Style.Triggers>
                                                 </Style></Border.Style>
                                                 <Grid>
-                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="67"/><ColumnDefinition Width="*"/><ColumnDefinition Width="97"/><ColumnDefinition Width="126"/></Grid.ColumnDefinitions>
+                                                    <Grid.ColumnDefinitions><ColumnDefinition Width="67"/><ColumnDefinition Width="*"/><ColumnDefinition Width="120"/><ColumnDefinition Width="126"/></Grid.ColumnDefinitions>
                                                     <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                                                     <CheckBox IsChecked="{Binding chk, Mode=TwoWay}" VerticalAlignment="Center"
                                                               AutomationProperties.Name="{Binding elem, StringFormat='Выбрать плату {0}'}">
@@ -93,7 +98,7 @@
                                                         </TextBlock>
                                                     </Grid>
                                                     <Grid Grid.Column="2" Margin="0,0,9,0">
-                                                        <ComboBox x:Name="portBox" SelectedItem="{Binding Port, Mode=TwoWay}" ItemsSource="{Binding PortChoices}" AutomationProperties.Name="COM-порт"/>
+                                                        <ComboBox x:Name="portBox" SelectedItem="{Binding Port, Mode=TwoWay}" ItemsSource="{Binding PortChoices}" ToolTip="{Binding Port}" AutomationProperties.Name="COM-порт"/>
                                                         <TextBlock Text="Порт" Margin="12,0,24,0" IsHitTestVisible="False">
                                                             <TextBlock.Style><Style TargetType="TextBlock" BasedOn="{StaticResource Caption}"><Setter Property="Visibility" Value="Collapsed"/>
                                                                 <Style.Triggers><DataTrigger Binding="{Binding SelectedIndex, ElementName=portBox}" Value="-1"><Setter Property="Visibility" Value="Visible"/></DataTrigger></Style.Triggers>
@@ -123,6 +128,7 @@
                                                                     <DataTrigger Binding="{Binding Ready}" Value="True"><Setter Property="Fill" Value="#398A83"/></DataTrigger>
                                                                     <DataTrigger Binding="{Binding Stage}" Value="Writing"><Setter Property="Fill" Value="#BD710C"/></DataTrigger>
                                                                     <DataTrigger Binding="{Binding Stage}" Value="Success"><Setter Property="Fill" Value="#228158"/></DataTrigger>
+                                                                    <DataTrigger Binding="{Binding Stage}" Value="Testing"><Setter Property="Fill" Value="#BD7C0D"/></DataTrigger>
                                                                     <DataTrigger Binding="{Binding Stage}" Value="Historical"><Setter Property="Fill" Value="#747F81"/></DataTrigger>
                                                                     <DataTrigger Binding="{Binding Stage}" Value="Failure"><Setter Property="Fill" Value="#BC403B"/></DataTrigger>
                                                                 </Style.Triggers>
@@ -145,7 +151,14 @@
                                         </DataTemplate>
                                     </ItemsControl.ItemTemplate>
                                 </ItemsControl>
-                                <DockPanel Margin="18,13">
+                                <StackPanel Margin="18,8,18,0">
+                                    <CheckBox x:Name="autoProduction" MinHeight="28" Checked="AutomaticChanged" Unchecked="AutomaticChanged"
+                                              Content="После теста и проверки conf прошить боевую версию с сервера"
+                                              ToolTip="Только fenster2_test и Teplica_test. Монитор откроется автоматически. Завершите визуальную проверку до последнего нажатия кнопки."/>
+                                    <TextBlock Style="{StaticResource Caption}" Margin="25,0,0,0"
+                                               Text="fenster2_test и Teplica_test · завершите осмотр до последнего нажатия"/>
+                                </StackPanel>
+                                <DockPanel Margin="18,10">
                                     <Button x:Name="flash_all" DockPanel.Dock="Right" Style="{StaticResource Primary}" Click="flash_all_Click" Content="Прошить выбранные"/>
                                     <StackPanel VerticalAlignment="Center" Margin="0,0,10,0">
                                         <TextBlock x:Name="selectionSummary" Style="{StaticResource Caption}"/>
@@ -158,6 +171,8 @@
                         <Border Style="{StaticResource Pane}" Padding="16,13,16,15" Margin="0,12,0,0">
                             <StackPanel x:Name="writeOptions">
                                 <TextBlock Style="{StaticResource SectionTitle}" Text="Параметры записи" Margin="0,0,0,8"/>
+                                <CheckBox x:Name="localFactory" Content="Для ручной записи использовать локальные заводские образы"
+                                          Click="LocalFactory_Click" MinHeight="30"/>
                                 <CheckBox x:Name="chk_erase_Copy" Content="Монитор после прошивки" MinHeight="30"/>
                                 <CheckBox x:Name="chk_noClose" Content="Открывать файл журнала" MinHeight="30"/>
                                 <CheckBox x:Name="chk_erase" Content="Полностью стирать flash" MinHeight="30"

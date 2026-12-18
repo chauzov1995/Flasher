@@ -20,15 +20,34 @@ public sealed class FirmwareProfile
     public string FlashSize { get; set; } = "4MB";
     public bool Erase { get; set; }
 
+    [JsonIgnore] internal ReleaseImage Release { get; set; }
+    [JsonIgnore] internal bool FromServer { get; set; }
+    [JsonIgnore] internal string AutomaticBlock { get; set; }
+    [JsonIgnore] public string DisplayName => NameDir switch
+    {
+        "testfenster" => "fenster2_test",
+        "testteplica" => "Teplica_test",
+        "testgreen2" => "Green2_test",
+        "testirovanieFan" => "Fan_test",
+        "TEST" => "ESP32_test",
+        _ => NameDir
+    };
+
     [JsonIgnore]
     public string Title => Kind switch
     {
-        "test" => $"Тест · {Desc ?? NameDir}",
-        "factory" => $"Заводская · {Desc ?? NameDir}",
+        "test" => $"Тест · {DisplayName}",
+        "factory" when FromServer => $"{NameDir} · сервер · {Release?.Tag ?? "недоступно"}",
+        "factory" => $"{Desc ?? NameDir} · локальная",
         _ => Desc ?? NameDir
     };
 
-    [JsonIgnore] public string Label => Title + (Erase ? " (полное стирание)" : "") +
+    [JsonIgnore] public string Label => Title + (NameDir switch
+        {
+            "testgreen2" => " · регистрация без проверки моторов",
+            "testirovanieFan" => " · плата сама обновляет Fan по HTTP",
+            _ => ""
+        }) + (Erase ? " (полное стирание)" : "") +
         (ValidationError == null ? "" : " (комплект недоступен)");
     [JsonIgnore] public string ValidationError { get; internal set; }
 
@@ -66,8 +85,13 @@ public sealed class FirmwareProfile
         return package.Command;
     }
 
-    internal FlashPackage Prepare(string root, string port, bool erase)
+    internal FlashPackage Prepare(string root, string port, bool erase, ReleaseImage afterTest = null)
     {
+        if (FromServer && Release == null) throw new InvalidDataException("Нет проверенной прошивки с сервера.");
+        if (afterTest != null && (afterTest.Board != Board.ForTest(NameDir) || Kind != "test" || erase) ||
+            Release != null && (Release.Board.Name != NameDir || Kind != "factory"))
+            throw new InvalidDataException("Образ не соответствует профилю.");
+        var image = afterTest ?? Release;
         var tools = Path.Combine(root, "partsheme");
         bool c6 = Chip == "esp32c6";
         if (!(Chip == "esp32" && FlashSize == "4MB") && !(c6 && FlashSize == "8MB"))
@@ -95,9 +119,10 @@ public sealed class FirmwareProfile
             c6 ? "--flash-mode" : "--flash_mode", "dio", c6 ? "--flash-freq" : "--flash_freq", "80m",
             c6 ? "--flash-size" : "--flash_size", FlashSize
         };
-        if (Erase || erase) args.Add("--erase-all");
+        if (afterTest == null && (Erase || erase)) args.Add("--erase-all");
         foreach (var arg in args) command.ArgumentList.Add(arg);
         return new FlashPackage(command, RequiredFile(layoutDir, Bootloader), RequiredFile(layoutDir, Partitions),
-            RequiredFile(tools, "boot_app0.bin"), RequiredFile(directory, BinName), c6);
+            RequiredFile(tools, "boot_app0.bin"), image?.FilePath ?? RequiredFile(directory, BinName), c6,
+            image?.Hash, afterTest != null);
     }
 }

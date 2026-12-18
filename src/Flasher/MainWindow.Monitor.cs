@@ -10,27 +10,35 @@ namespace WpfApp1;
 
 public partial class MainWindow
 {
-    private sealed class MonitorSession(FlashInfo row)
+    private sealed class MonitorSession(FlashInfo row, string production)
     {
         public readonly FlashInfo Row = row;
         public readonly string Port = row.Port;
-        public readonly string Label = $"{row.Port} · {row.Path ?? "без профиля"}";
+        public readonly string Label = $"{row.Port} · {production ?? row.SelectedProfile?.DisplayName ?? "без профиля"}";
         public readonly SerialPort Serial = new(row.Port, 115200);
-        public readonly TestOutput Result = new(row.SelectedProfile?.Kind == "test" ? row.Path : null);
+        public readonly TestOutput Result = new(production == null && row.SelectedProfile?.Kind == "test" ? row.Path : null);
+        public AutomaticTest Automatic;
+        public string AutomaticError;
         public string Tail = "";
         public SerialDataReceivedEventHandler Handler;
     }
 
     private readonly Dictionary<string, MonitorSession> monitors = new(StringComparer.OrdinalIgnoreCase);
 
-    private void OpenMonitor(FlashInfo row)
+    private void OpenMonitor(FlashInfo row, ReleaseImage arm = null)
     {
         if (monitors.TryGetValue(row.Port, out var active) && active.Row == row) return;
         StopPort(row.Port);
         MonitorSession session = null;
         try
         {
-            session = new MonitorSession(row);
+            session = new MonitorSession(row, row.RecordedProduction);
+            if (arm != null)
+            {
+                if (!LocalPreset.ValidMac(row.flMAC)) throw new IOException("esptool не определил MAC платы.");
+                session.Automatic = new AutomaticTest(arm, row.flMAC);
+                row.SetStage(FlashStage.Testing, "Ожидается тест и регистрация");
+            }
             session.Handler = (_, _) => Receive(session);
             monitors.Add(session.Port, session);
             session.Serial.DataReceived += session.Handler;
@@ -41,6 +49,7 @@ public partial class MainWindow
         catch (Exception ex)
         {
             if (session != null) StopPort(session.Port);
+            if (arm != null) row.SetStage(FlashStage.Failure, "Автозапись остановлена · " + ex.Message);
             AppendLog($"[{row.Port}] Не удалось открыть монитор: {ex.Message}");
         }
     }
@@ -79,6 +88,7 @@ public partial class MainWindow
                 if (line.Length == 0) continue;
                 AppendLog($"[{session.Label}] {line}");
                 changed |= session.Result.Accept(line);
+                ProcessTestLine(session, line);
             }
             ShowPartialLines();
             if (changed) ShowResults();
@@ -90,6 +100,7 @@ public partial class MainWindow
     private void StopPort(string port)
     {
         if (port == null || !monitors.Remove(port, out var session)) return;
+        StopAutomatic(session);
         session.Serial.DataReceived -= session.Handler;
         try { session.Serial.Dispose(); }
         catch (IOException ex) { AppendLog($"[{port}] {ex.Message}"); }
@@ -116,9 +127,9 @@ public partial class MainWindow
 
     private void ShowResults()
     {
-        var results = monitors.Values.Where(s => s.Result.Text != null).OrderBy(s => s.Row.elem).ToArray();
-        txt_err.Text = string.Join(Environment.NewLine, results.Select(s => $"{s.Row.elem:00} · {s.Label} — {s.Result.Text}"));
-        txt_err.Foreground = results.Any(s => s.Result.State == TestState.Failed) ? Brushes.Firebrick :
+        var results = monitors.Values.Where(s => s.Result.Text != null || s.AutomaticError != null).OrderBy(s => s.Row.elem).ToArray();
+        txt_err.Text = string.Join(Environment.NewLine, results.Select(s => $"{s.Row.elem:00} · {s.Label} — {s.AutomaticError ?? s.Result.Text}"));
+        txt_err.Foreground = results.Any(s => s.AutomaticError != null || s.Result.State == TestState.Failed) ? Brushes.Firebrick :
             results.Length > 0 && results.All(s => s.Result.State == TestState.Passed) ? Brushes.Green : (Brush)FindResource("Ink");
     }
 

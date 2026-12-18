@@ -7,7 +7,7 @@ using System.Text.Json.Serialization;
 
 namespace WpfApp1;
 
-public enum FlashStage { Idle, Writing, Success, Failure, Historical }
+public enum FlashStage { Idle, Writing, Testing, Success, Failure, Historical }
 
 public sealed class FlashInfo : INotifyPropertyChanged
 {
@@ -15,7 +15,7 @@ public sealed class FlashInfo : INotifyPropertyChanged
     private string port;
     private bool selected;
     private string mac;
-    private string error;
+    private string stageDetail;
 
     // These names are part of the per-user JSON saved by earlier releases.
     public string Path
@@ -57,7 +57,9 @@ public sealed class FlashInfo : INotifyPropertyChanged
     [JsonIgnore] public FirmwareProfile SelectedProfile => DirectoryProject?.FirstOrDefault(p => p.NameDir == Path);
     [JsonIgnore] public bool Connected => portNames?.Contains(Port, StringComparer.OrdinalIgnoreCase) == true;
     [JsonIgnore] public string[] PortChoices => Port == null || Connected ? portNames : portNames.Append(Port).ToArray();
-    [JsonIgnore] public bool Ready => SelectedProfile != null && SelectedProfile.ValidationError == null && Connected;
+    [JsonIgnore] internal string RecordedProduction { get; set; }
+    [JsonIgnore] public bool Ready => SelectedProfile != null && SelectedProfile.ValidationError == null &&
+        SelectedProfile.AutomaticBlock == null && Connected && Stage != FlashStage.Testing;
     [JsonIgnore] public bool CanEditPreset => Stage == FlashStage.Success && Ready && flMAC != null && LocalPreset.Supports(Path);
     public string LastLogName { get; set; }
     [JsonIgnore] public string LastLog { get; private set; }
@@ -87,9 +89,11 @@ public sealed class FlashInfo : INotifyPropertyChanged
     [JsonIgnore] public string DisplayStatus => Stage switch
     {
         FlashStage.Writing => "Идёт запись…",
-        FlashStage.Success => "Прошито",
-        FlashStage.Failure or FlashStage.Historical => error,
-        _ when SelectedProfile?.ValidationError != null => "Комплект недоступен",
+        FlashStage.Testing or FlashStage.Failure or FlashStage.Historical => stageDetail,
+        _ when SelectedProfile?.AutomaticBlock != null => SelectedProfile.AutomaticBlock,
+        FlashStage.Success => stageDetail ?? "Прошито",
+        _ when SelectedProfile?.ValidationError != null => SelectedProfile.FromServer && SelectedProfile.Release == null ?
+            SelectedProfile.ValidationError : "Комплект недоступен",
         _ when Port != null && !Connected => "Порт отключён",
         _ when Ready => "Готова к записи",
         _ when !string.IsNullOrEmpty(Port) => "Выберите профиль",
@@ -102,8 +106,10 @@ public sealed class FlashInfo : INotifyPropertyChanged
     public void SetStage(FlashStage stage, string detail = null)
     {
         Stage = stage;
-        error = detail;
-        if (stage != FlashStage.Success && stage != FlashStage.Writing) flMAC = null;
+        stageDetail = detail;
+        if (stage != FlashStage.Success) RecordedProduction = null;
+        if (stage is not (FlashStage.Success or FlashStage.Testing or FlashStage.Writing)) flMAC = null;
+        Changed(nameof(Ready));
         Changed(nameof(CanEditPreset));
         Changed(nameof(Stage));
         Changed(nameof(DisplayStatus));
